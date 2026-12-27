@@ -10,11 +10,10 @@ export class SkillsController {
 
   list = async (req: Request, res: Response): Promise<void> => {
     if (!req.user || !req.tenant) throw ApiError.unauthorized();
-    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const q = (req.validatedQuery ?? req.query) as Record<string, unknown>;
+    const search = typeof q.search === 'string' ? q.search : undefined;
     const category =
-      typeof req.query.category === 'string'
-        ? (req.query.category as SkillCategory)
-        : undefined;
+      typeof q.category === 'string' ? (q.category as SkillCategory) : undefined;
     const items = await this.service.list(req.user.id, req.tenant.id, { search, category });
     sendSuccess(res, { skills: items });
   };

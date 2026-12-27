@@ -46,7 +46,7 @@ const envSchema = z.object({
   GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
   GEMINI_TIMEOUT_MS: z.coerce.number().int().positive().default(45000),
 
-  // Phase 2: LangSmith Observability (server-side only, optional)
+  // Phase 2/7: LangSmith Observability (server-side only, optional)
   LANGSMITH_TRACING: z
     .enum(['true', 'false'])
     .optional()
@@ -54,8 +54,45 @@ const envSchema = z.object({
     .transform((v) => v === 'true'),
   LANGSMITH_API_KEY: z.string().optional(),
   LANGSMITH_ENDPOINT: z.string().default('https://api.smith.langchain.com'),
-  LANGSMITH_PROJECT_DEV: z.string().default('jobpilot-ai-resume-dev'),
-  LANGSMITH_PROJECT_PROD: z.string().default('jobpilot-ai-resume-prod'),
+  LANGSMITH_PROJECT: z.string().optional(),
+  LANGSMITH_PROJECT_DEV: z.string().default('jobpilot-development'),
+  LANGSMITH_PROJECT_TEST: z.string().default('jobpilot-testing'),
+  LANGSMITH_PROJECT_PROD: z.string().default('jobpilot-production'),
+
+  // Phase 3: Redis & BullMQ Background Ingestion (optional for local dev)
+  REDIS_URL: z.string().optional(),
+
+  // Phase 3: Authorized Job Source Credentials (server-side only)
+  ADZUNA_APP_ID: z.string().optional(),
+  ADZUNA_APP_KEY: z.string().optional(),
+  ADZUNA_COUNTRY: z.string().default('us'),
+  GREENHOUSE_BOARD_TOKENS: z.string().optional(),
+  URL_FETCH_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
+
+  // Phase 4: AI Job Description Analyzer (server-side only)
+  JOB_ANALYSIS_MAX_DESCRIPTION_LENGTH: z.coerce.number().int().min(500).max(100000).default(25000),
+  JOB_ANALYSIS_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+  JOB_ANALYSIS_CONCURRENCY: z.coerce.number().int().min(1).max(10).default(2),
+  JOB_ANALYSIS_RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(15),
+
+  // Phase 5: AI Skill Matching Engine (optional embedding enhancement)
+  GEMINI_EMBEDDING_MODEL: z.string().default('text-embedding-004'),
+  USE_EMBEDDING_MATCHING: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((v) => v === 'true'),
+
+  // Phase 6: AI Resume Generator & Server-Side PDF Export
+  PUPPETEER_EXECUTABLE_PATH: z.string().optional(),
+  RESUME_GEN_RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(15),
+  RESUME_GEN_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+
+  // Phase 8: Greenhouse Job Board API Integration & Scheduled Sync
+  GREENHOUSE_SYNC_INTERVAL_MINUTES: z.coerce.number().int().min(0).max(1440).default(0),
+  GREENHOUSE_SYNC_MAX_JOBS_PER_BOARD: z.coerce.number().int().min(1).max(500).default(100),
+  GREENHOUSE_SYNC_RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(10),
+  GREENHOUSE_API_TIMEOUT_MS: z.coerce.number().int().min(1000).max(30000).default(10000),
 });
 
 export type Env = Omit<
@@ -65,6 +102,7 @@ export type Env = Omit<
   CORS_ALLOWED_ORIGINS: string[];
   COOKIE_SECURE: boolean;
   LANGSMITH_TRACING: boolean;
+  USE_EMBEDDING_MATCHING: boolean;
   MAX_RESUME_FILE_SIZE_BYTES: number;
 };
 

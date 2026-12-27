@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
+  Activity,
   Bell,
   Briefcase,
   ChevronDown,
@@ -40,9 +41,10 @@ interface NavItem {
 
 const mainNavItems: NavItem[] = [
   { label: 'Overview', to: '/dashboard', icon: LayoutDashboard, end: true },
-  { label: 'Find Jobs', to: '/dashboard/jobs', icon: Search, phaseBadge: 'Soon' },
+  { label: 'Find Jobs', to: '/dashboard/jobs', icon: Search },
   { label: 'My Resumes', to: '/dashboard/resumes', icon: FileText },
-  { label: 'AI Matching', to: '/dashboard/matching', icon: Sparkles, phaseBadge: 'Soon' },
+  { label: 'AI Matching', to: '/dashboard/matching', icon: Sparkles },
+  { label: 'AI Observability', to: '/dashboard/ai-observability', icon: Activity },
   { label: 'Applications', to: '/dashboard/applications', icon: Briefcase, phaseBadge: 'Soon' },
   { label: 'Notifications', to: '/dashboard/notifications', icon: Bell },
 ];
@@ -162,10 +164,10 @@ export function DashboardLayout() {
         <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-indigo-800">
             <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
-            <span>Phase 2 Active</span>
+            <span>Phase 8 Active</span>
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-indigo-700/80">
-            Candidate profile intelligence and Gemini resume parsing are live.
+            Live Greenhouse job board sync, AI matching, and resume generation are live.
           </p>
         </div>
       </div>

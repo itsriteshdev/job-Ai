@@ -11,8 +11,11 @@ import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage';
 import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
 import { DashboardOverviewPage } from '@/pages/DashboardOverviewPage';
 import { FindJobsPage } from '@/pages/FindJobsPage';
+import { JobAnalysisPage } from '@/pages/JobAnalysisPage';
 import { ResumesPage } from '@/pages/ResumesPage';
+import { ResumeEditorPage } from '@/pages/ResumeEditorPage';
 import { AiMatchingPage } from '@/pages/AiMatchingPage';
+import { AiObservabilityPage } from '@/pages/AiObservabilityPage';
 import { ApplicationsPage } from '@/pages/ApplicationsPage';
 import { NotificationsPage } from '@/pages/NotificationsPage';
 import { ProfilePage } from '@/pages/ProfilePage';
@@ -51,8 +54,11 @@ export function App() {
               <Route path="/dashboard" element={<DashboardLayout />}>
                 <Route index element={<DashboardOverviewPage />} />
                 <Route path="jobs" element={<FindJobsPage />} />
+                <Route path="jobs/:jobId/analysis" element={<JobAnalysisPage />} />
                 <Route path="resumes" element={<ResumesPage />} />
+                <Route path="resumes/editor/:id" element={<ResumeEditorPage />} />
                 <Route path="matching" element={<AiMatchingPage />} />
+                <Route path="ai-observability" element={<AiObservabilityPage />} />
                 <Route path="applications" element={<ApplicationsPage />} />
                 <Route path="notifications" element={<NotificationsPage />} />
                 <Route path="profile" element={<ProfilePage />} />

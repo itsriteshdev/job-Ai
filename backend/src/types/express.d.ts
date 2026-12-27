@@ -20,6 +20,7 @@ declare global {
       user?: AuthenticatedUser;
       tenant?: ActiveTenant;
       requestId?: string;
+      validatedQuery?: Record<string, unknown>;
     }
   }
 }

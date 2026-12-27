@@ -54,3 +54,57 @@ export function createExtractionRateLimiter() {
     },
   });
 }
+
+export function createJobAnalysisRateLimiter() {
+  const env = getEnv();
+  return rateLimit({
+    windowMs: env.RATE_LIMIT_WINDOW_MS,
+    max: env.JOB_ANALYSIS_RATE_LIMIT_MAX_REQUESTS,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    skip: () => env.NODE_ENV === 'test',
+    message: {
+      success: false,
+      error: {
+        code: 'JOB_ANALYSIS_RATE_LIMIT_EXCEEDED',
+        message: 'Too many job analysis requests. Please wait before trying again.',
+      },
+    },
+  });
+}
+
+export function createResumeGenRateLimiter() {
+  const env = getEnv();
+  return rateLimit({
+    windowMs: env.RATE_LIMIT_WINDOW_MS,
+    max: env.RESUME_GEN_RATE_LIMIT_MAX_REQUESTS,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    skip: () => env.NODE_ENV === 'test',
+    message: {
+      success: false,
+      error: {
+        code: 'RESUME_GEN_RATE_LIMIT_EXCEEDED',
+        message: 'Too many resume generation requests. Please wait before trying again.',
+      },
+    },
+  });
+}
+
+export function createJobSyncRateLimiter() {
+  const env = getEnv();
+  return rateLimit({
+    windowMs: env.RATE_LIMIT_WINDOW_MS,
+    max: env.GREENHOUSE_SYNC_RATE_LIMIT_MAX_REQUESTS,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    skip: () => env.NODE_ENV === 'test',
+    message: {
+      success: false,
+      error: {
+        code: 'JOB_SYNC_RATE_LIMIT_EXCEEDED',
+        message: 'Too many manual job sync requests. Please wait before trying again.',
+      },
+    },
+  });
+}

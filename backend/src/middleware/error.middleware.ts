@@ -27,10 +27,36 @@ export function errorHandler(
       apiError = ApiError.conflict('A record with that unique value already exists.', 'UNIQUE_CONSTRAINT');
     } else if (err.code === 'P2025') {
       apiError = ApiError.notFound('Requested record was not found.');
+    } else if (err.code === 'P2021' || err.code === 'P2022') {
+      logger.error('Prisma schema mismatch error', {
+        code: err.code,
+        meta: err.meta,
+        requestId: req.requestId,
+      });
+      apiError = ApiError.internal(
+        process.env.NODE_ENV === 'production'
+          ? 'A database error occurred.'
+          : `Database schema out of date (${err.code}). Run "npx prisma migrate deploy".`
+      );
     } else {
-      logger.error('Prisma known error', { code: err.code, requestId: req.requestId });
+      logger.error('Prisma known error', {
+        code: err.code,
+        meta: err.meta,
+        requestId: req.requestId,
+      });
       apiError = ApiError.internal('A database error occurred.');
     }
+  } else if (err instanceof Prisma.PrismaClientInitializationError) {
+    logger.error('Prisma initialization/connection error', {
+      errorCode: err.errorCode,
+      requestId: req.requestId,
+      message: err.message,
+    });
+    apiError = ApiError.internal(
+      process.env.NODE_ENV === 'production'
+        ? 'Database service is temporarily unavailable.'
+        : 'Unable to connect to the PostgreSQL database. Check DATABASE_URL and network access.'
+    );
   } else if (
     err instanceof SyntaxError &&
     typeof err === 'object' &&

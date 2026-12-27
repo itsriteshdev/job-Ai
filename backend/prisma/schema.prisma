@@ -107,6 +107,22 @@ model User {
   resumes           Resume[]
   resumeExtractions ResumeExtraction[]
 
+  // Phase 3 relations
+  submittedJobs    Job[]             @relation("SubmittedJobs")
+  savedJobs        SavedJob[]
+  jobAlerts        JobAlert[]
+  jobNotifications JobNotification[]
+
+  // Phase 5 relations
+  jobMatches JobMatch[]
+
+  // Phase 6 relations
+  generatedResumes GeneratedResume[]
+
+  // Phase 7 relations
+  aiWorkflowExecutions AIWorkflowExecution[]
+  aiEvaluationRuns     AIEvaluationRun[]
+
   @@index([email])
   @@map("users")
 }
@@ -131,6 +147,24 @@ model Tenant {
   certifications    Certification[]
   resumes           Resume[]
   resumeExtractions ResumeExtraction[]
+
+  // Phase 3 relations
+  jobs             Job[]
+  savedJobs        SavedJob[]
+  jobAlerts        JobAlert[]
+  jobIngestionLogs JobIngestionLog[]
+  jobNotifications JobNotification[]
+
+  // Phase 5 relations
+  jobMatches JobMatch[]
+
+  // Phase 6 relations
+  generatedResumes GeneratedResume[]
+
+  // Phase 7 relations
+  aiWorkflowExecutions AIWorkflowExecution[]
+  aiUsageMetrics       AIUsageMetric[]
+  aiEvaluationRuns     AIEvaluationRun[]
 
   @@index([slug])
   @@map("tenants")
@@ -271,6 +305,9 @@ model CandidateProfile {
 
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  // Phase 6 relations
+  generatedResumes GeneratedResume[]
 
   @@index([tenantId, userId])
   @@map("candidate_profiles")
@@ -476,4 +513,725 @@ model ResumeExtraction {
   @@index([tenantId, userId])
   @@index([status])
   @@map("resume_extractions")
+}
+
+// ============================================================================
+// Phase 3 Enums & Models: AI Job Discovery Engine
+// ============================================================================
+
+enum RemoteType {
+  ONSITE
+  HYBRID
+  REMOTE
+  UNSPECIFIED
+}
+
+enum JobStatus {
+  ACTIVE
+  EXPIRED
+  ARCHIVED
+}
+
+enum JobSourceType {
+  MANUAL
+  USER_URL
+  AUTHORIZED_API
+  RSS_FEED
+  EMAIL_ALERT
+  UNSUPPORTED
+}
+
+enum JobSourceStatus {
+  ACTIVE
+  PAUSED
+  NOT_CONFIGURED
+  UNSUPPORTED
+  ERROR
+}
+
+enum SavedJobStatus {
+  SAVED
+  SHORTLISTED
+  PREPARING
+  APPLIED
+  ARCHIVED
+}
+
+enum AlertFrequency {
+  INSTANT
+  DAILY
+  WEEKLY
+}
+
+enum IngestionStatus {
+  RUNNING
+  COMPLETED
+  PARTIAL
+  FAILED
+}
+
+model Job {
+  id                String          @id @default(uuid()) @db.Uuid
+  tenantId          String          @map("tenant_id") @db.Uuid
+  submittedByUserId String?         @map("submitted_by_user_id") @db.Uuid
+  title             String          @db.VarChar(200)
+  companyName       String          @map("company_name") @db.VarChar(160)
+  companyWebsite    String?         @map("company_website") @db.VarChar(255)
+  companyLogoUrl    String?         @map("company_logo_url") @db.VarChar(512)
+  description       String          @db.Text
+  location          String?         @db.VarChar(160)
+  remoteType        RemoteType      @default(UNSPECIFIED) @map("remote_type")
+  employmentType    EmploymentType? @map("employment_type")
+  experienceMin     Int?            @map("experience_min")
+  experienceMax     Int?            @map("experience_max")
+  salaryMin         Int?            @map("salary_min")
+  salaryMax         Int?            @map("salary_max")
+  salaryCurrency    String?         @map("salary_currency") @db.VarChar(10)
+  requiredSkills    String[]        @default([]) @map("required_skills")
+  jobUrl            String?         @map("job_url") @db.VarChar(1024)
+  canonicalUrl      String?         @map("canonical_url") @db.VarChar(1024)
+  normalizedCompany String          @map("normalized_company") @db.VarChar(160)
+  normalizedTitle   String          @map("normalized_title") @db.VarChar(200)
+  sourceName        String          @map("source_name") @db.VarChar(80)
+  sourceJobId       String?         @map("source_job_id") @db.VarChar(160)
+  postedAt          DateTime?       @map("posted_at")
+  expiresAt         DateTime?       @map("expires_at")
+  status            JobStatus       @default(ACTIVE)
+  isGlobal          Boolean         @default(false) @map("is_global")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  tenant        Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  submittedBy   User?             @relation("SubmittedJobs", fields: [submittedByUserId], references: [id], onDelete: SetNull)
+  savedJobs     SavedJob[]
+  notifications JobNotification[]
+
+  // Phase 4 relations
+  analyses        JobAnalysis[]
+  analysisHistory JobAnalysisHistory[]
+
+  // Phase 5 relations
+  matches JobMatch[]
+
+  // Phase 6 relations
+  generatedResumes GeneratedResume[]
+
+  // Phase 8 relations
+  externalMetadata ExternalJobMetadata?
+
+  @@index([tenantId, status, createdAt(sort: Desc)])
+  @@index([isGlobal, status, createdAt(sort: Desc)])
+  @@index([tenantId, sourceName, sourceJobId])
+  @@index([tenantId, canonicalUrl])
+  @@index([tenantId, normalizedCompany, normalizedTitle])
+  @@map("jobs")
+}
+
+model JobSource {
+  id             String          @id @default(uuid()) @db.Uuid
+  name           String          @unique @db.VarChar(80)
+  displayName    String          @map("display_name") @db.VarChar(120)
+  sourceType     JobSourceType   @map("source_type")
+  status         JobSourceStatus @default(NOT_CONFIGURED)
+  description    String?         @db.Text
+  complianceNote String?         @map("compliance_note") @db.Text
+  configuration  Json?
+  lastSyncedAt   DateTime?       @map("last_synced_at")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@map("job_sources")
+}
+
+model SavedJob {
+  id       String         @id @default(uuid()) @db.Uuid
+  userId   String         @map("user_id") @db.Uuid
+  tenantId String         @map("tenant_id") @db.Uuid
+  jobId    String         @map("job_id") @db.Uuid
+  savedAt  DateTime       @default(now()) @map("saved_at")
+  notes    String?        @db.Text
+  status   SavedJobStatus @default(SAVED)
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  job    Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tenantId, jobId])
+  @@index([tenantId, userId, savedAt(sort: Desc)])
+  @@map("saved_jobs")
+}
+
+model JobAlert {
+  id               String           @id @default(uuid()) @db.Uuid
+  userId           String           @map("user_id") @db.Uuid
+  tenantId         String           @map("tenant_id") @db.Uuid
+  alertName        String           @map("alert_name") @db.VarChar(120)
+  keywords         String[]         @default([])
+  locations        String[]         @default([])
+  employmentTypes  EmploymentType[] @default([]) @map("employment_types")
+  experienceLevel  String?          @map("experience_level") @db.VarChar(40)
+  remotePreference RemoteType?      @map("remote_preference")
+  frequency        AlertFrequency   @default(DAILY)
+  isActive         Boolean          @default(true) @map("is_active")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, userId, isActive])
+  @@map("job_alerts")
+}
+
+model JobIngestionLog {
+  id                String          @id @default(uuid()) @db.Uuid
+  tenantId          String?         @map("tenant_id") @db.Uuid
+  sourceName        String          @map("source_name") @db.VarChar(80)
+  status            IngestionStatus @default(RUNNING)
+  jobsFound         Int             @default(0) @map("jobs_found")
+  jobsCreated       Int             @default(0) @map("jobs_created")
+  jobsUpdated       Int             @default(0) @map("jobs_updated")
+  duplicatesSkipped Int             @default(0) @map("duplicates_skipped")
+  errorMessage      String?         @map("error_message") @db.Text
+  startedAt         DateTime        @default(now()) @map("started_at")
+  completedAt       DateTime?       @map("completed_at")
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, startedAt(sort: Desc)])
+  @@index([sourceName, startedAt(sort: Desc)])
+  @@map("job_ingestion_logs")
+}
+
+model JobNotification {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  jobId     String   @map("job_id") @db.Uuid
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  job    Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tenantId, jobId])
+  @@index([tenantId, userId, isRead, createdAt(sort: Desc)])
+  @@map("job_notifications")
+}
+
+// ============================================================================
+// Phase 4 Enums & Models: AI Job Description Analyzer
+// ============================================================================
+
+enum JobAnalysisStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum JobSkillCategory {
+  PROGRAMMING_LANGUAGE
+  FRAMEWORK
+  LIBRARY
+  DATABASE
+  CLOUD
+  DEVELOPER_TOOL
+  TECHNOLOGY
+  TESTING_TOOL
+  OTHER_TECHNICAL
+  SOFT_SKILL
+}
+
+enum SkillRequirementType {
+  MANDATORY
+  PREFERRED
+}
+
+enum SkillImportance {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum JobRequirementType {
+  EDUCATION
+  EXPERIENCE
+  RESPONSIBILITY
+  QUALIFICATION
+  PREFERRED_QUALIFICATION
+  CERTIFICATION
+  BENEFIT
+  ADDITIONAL
+}
+
+model JobAnalysis {
+  id                      String            @id @default(uuid()) @db.Uuid
+  jobId                   String            @map("job_id") @db.Uuid
+  status                  JobAnalysisStatus @default(PENDING)
+  modelName               String            @map("model_name") @db.VarChar(100)
+  descriptionHash         String            @map("description_hash") @db.VarChar(64)
+  jobCategory             String?           @map("job_category") @db.VarChar(120)
+  department              String?           @db.VarChar(120)
+  employmentType          EmploymentType?   @map("employment_type")
+  remoteType              RemoteType?       @map("remote_type")
+  experienceMin           Int?              @map("experience_min")
+  experienceMax           Int?              @map("experience_max")
+  fresherEligible         Boolean?          @map("fresher_eligible")
+  minimumEducation        String?           @map("minimum_education") @db.VarChar(160)
+  summary                 String?           @db.Text
+  responsibilities        String[]          @default([])
+  qualifications          String[]          @default([])
+  preferredQualifications String[]          @default([]) @map("preferred_qualifications")
+  additionalRequirements  String[]          @default([]) @map("additional_requirements")
+  salaryMin               Int?              @map("salary_min")
+  salaryMax               Int?              @map("salary_max")
+  salaryCurrency          String?           @map("salary_currency") @db.VarChar(10)
+  applicationDeadline     DateTime?         @map("application_deadline")
+  rawStructuredOutput     Json?             @map("raw_structured_output")
+  promptTokens            Int?              @map("prompt_tokens")
+  completionTokens        Int?              @map("completion_tokens")
+  totalTokens             Int?              @map("total_tokens")
+  processingMs            Int?              @map("processing_ms")
+  retryCount              Int               @default(0) @map("retry_count")
+  langsmithRunId          String?           @map("langsmith_run_id") @db.VarChar(120)
+  errorMessage            String?           @map("error_message") @db.Text
+  analyzedAt              DateTime?         @map("analyzed_at")
+  createdAt               DateTime          @default(now()) @map("created_at")
+  updatedAt               DateTime          @updatedAt @map("updated_at")
+
+  job          Job                   @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  skills       JobSkillRequirement[]
+  requirements JobRequirement[]
+  history      JobAnalysisHistory[]
+  matches      JobMatch[]
+
+  @@unique([jobId, descriptionHash])
+  @@index([jobId, status, analyzedAt(sort: Desc)])
+  @@index([descriptionHash])
+  @@map("job_analyses")
+}
+
+model JobSkillRequirement {
+  id                  String               @id @default(uuid()) @db.Uuid
+  analysisId          String               @map("analysis_id") @db.Uuid
+  skillName           String               @map("skill_name") @db.VarChar(120)
+  normalizedSkillName String               @map("normalized_skill_name") @db.VarChar(120)
+  category            JobSkillCategory     @default(OTHER_TECHNICAL)
+  requirementType     SkillRequirementType @default(PREFERRED) @map("requirement_type")
+  importance          SkillImportance      @default(MEDIUM)
+  evidence            String?              @db.Text
+  createdAt           DateTime             @default(now()) @map("created_at")
+
+  analysis JobAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@unique([analysisId, normalizedSkillName, category])
+  @@index([analysisId, category])
+  @@index([normalizedSkillName])
+  @@map("job_skill_requirements")
+}
+
+model JobRequirement {
+  id              String             @id @default(uuid()) @db.Uuid
+  analysisId      String             @map("analysis_id") @db.Uuid
+  requirementType JobRequirementType @map("requirement_type")
+  description     String             @db.Text
+  isMandatory     Boolean            @default(false) @map("is_mandatory")
+  evidence        String?            @db.Text
+  createdAt       DateTime           @default(now()) @map("created_at")
+
+  analysis JobAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId, requirementType])
+  @@map("job_requirements")
+}
+
+model JobAnalysisHistory {
+  id              String            @id @default(uuid()) @db.Uuid
+  jobId           String            @map("job_id") @db.Uuid
+  analysisId      String            @map("analysis_id") @db.Uuid
+  descriptionHash String            @map("description_hash") @db.VarChar(64)
+  status          JobAnalysisStatus
+  createdAt       DateTime          @default(now()) @map("created_at")
+
+  job      Job         @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  analysis JobAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, createdAt(sort: Desc)])
+  @@index([analysisId])
+  @@map("job_analysis_history")
+}
+
+// ============================================================================
+// Phase 5 Enums & Models: AI Skill Matching Engine
+// ============================================================================
+
+enum MatchSkillStatus {
+  MATCHED
+  PARTIAL
+  MISSING
+}
+
+enum MatchMethod {
+  EXACT
+  SYNONYM
+  TAXONOMY_RELATED
+  EMBEDDING_SEMANTIC
+  PROJECT_EVIDENCE
+  UNMATCHED
+}
+
+enum ConfidenceLevel {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+model SkillTaxonomy {
+  id               String           @id @default(uuid()) @db.Uuid
+  canonicalName    String           @unique @map("canonical_name") @db.VarChar(120)
+  displayName      String           @map("display_name") @db.VarChar(120)
+  category         JobSkillCategory @default(OTHER_TECHNICAL)
+  synonyms         String[]         @default([])
+  relatedSkills    String[]         @default([]) @map("related_skills")
+  neverConfuseWith String[]         @default([]) @map("never_confuse_with")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  @@index([category])
+  @@map("skill_taxonomy")
+}
+
+model JobMatch {
+  id                    String          @id @default(uuid()) @db.Uuid
+  userId                String          @map("user_id") @db.Uuid
+  tenantId              String          @map("tenant_id") @db.Uuid
+  jobId                 String          @map("job_id") @db.Uuid
+  analysisId            String          @map("analysis_id") @db.Uuid
+  overallScore          Float           @map("overall_score")
+  mandatorySkillsScore  Float           @map("mandatory_skills_score")
+  preferredSkillsScore  Float           @map("preferred_skills_score")
+  softSkillsScore       Float           @map("soft_skills_score")
+  experienceScore       Float           @map("experience_score")
+  educationScore        Float           @map("education_score")
+  projectRelevanceScore Float           @map("project_relevance_score")
+  certificationBonus    Float           @default(0) @map("certification_bonus")
+  dataCoveragePercent   Float           @map("data_coverage_percent")
+  confidenceLevel       ConfidenceLevel @default(MEDIUM) @map("confidence_level")
+  strengths             String[]        @default([])
+  recommendations       String[]        @default([])
+  explanation           String          @db.Text
+  scoreBreakdown        Json            @map("score_breakdown")
+  usedEmbeddings        Boolean         @default(false) @map("used_embeddings")
+  matchedAt             DateTime        @default(now()) @map("matched_at")
+  createdAt             DateTime        @default(now()) @map("created_at")
+  updatedAt             DateTime        @updatedAt @map("updated_at")
+
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant   Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  job      Job             @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  analysis JobAnalysis     @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  skills           JobMatchSkill[]
+  generatedResumes GeneratedResume[]
+
+  @@unique([userId, tenantId, jobId])
+  @@index([tenantId, userId, overallScore(sort: Desc)])
+  @@index([jobId])
+  @@index([analysisId])
+  @@map("job_matches")
+}
+
+model JobMatchSkill {
+  id                      String               @id @default(uuid()) @db.Uuid
+  matchId                 String               @map("match_id") @db.Uuid
+  jobSkillName            String               @map("job_skill_name") @db.VarChar(120)
+  normalizedJobSkill      String               @map("normalized_job_skill") @db.VarChar(120)
+  category                JobSkillCategory     @default(OTHER_TECHNICAL)
+  requirementType         SkillRequirementType @default(PREFERRED) @map("requirement_type")
+  importance              SkillImportance      @default(MEDIUM)
+  status                  MatchSkillStatus
+  matchMethod             MatchMethod          @map("match_method")
+  candidateSkillName      String?              @map("candidate_skill_name") @db.VarChar(120)
+  normalizationConfidence Float                @default(1) @map("normalization_confidence")
+  similarityScore         Float                @default(0) @map("similarity_score")
+  evidence                String?              @db.Text
+  createdAt               DateTime             @default(now()) @map("created_at")
+
+  match JobMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([matchId, status])
+  @@index([normalizedJobSkill])
+  @@map("job_match_skills")
+}
+
+// ============================================================================
+// Phase 6 Enums & Models: AI Resume Generator
+// ============================================================================
+
+enum GeneratedResumeStatus {
+  DRAFT
+  GENERATED
+  EXPORTED
+  ARCHIVED
+}
+
+model ResumeTemplate {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @db.VarChar(100)
+  description String   @db.Text
+  templateKey String   @unique @map("template_key") @db.VarChar(60)
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  generatedResumes GeneratedResume[]
+
+  @@index([isActive])
+  @@map("resume_templates")
+}
+
+model GeneratedResume {
+  id                 String                @id @default(uuid()) @db.Uuid
+  userId             String                @map("user_id") @db.Uuid
+  tenantId           String                @map("tenant_id") @db.Uuid
+  candidateProfileId String                @map("candidate_profile_id") @db.Uuid
+  jobId              String                @map("job_id") @db.Uuid
+  matchId            String?               @map("match_id") @db.Uuid
+  title              String                @db.VarChar(180)
+  templateId         String                @map("template_id") @db.Uuid
+  status             GeneratedResumeStatus @default(GENERATED)
+  content            Json
+  atsReport          Json                  @map("ats_report")
+  validationWarnings String[]              @default([]) @map("validation_warnings")
+  currentVersion     Int                   @default(1) @map("current_version")
+  generationModel    String?               @map("generation_model") @db.VarChar(100)
+  promptTokens       Int?                  @map("prompt_tokens")
+  completionTokens   Int?                  @map("completion_tokens")
+  totalTokens        Int?                  @map("total_tokens")
+  processingMs       Int?                  @map("processing_ms")
+  langsmithRunId     String?               @map("langsmith_run_id") @db.VarChar(120)
+  createdAt          DateTime              @default(now()) @map("created_at")
+  updatedAt          DateTime              @updatedAt @map("updated_at")
+
+  user             User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant           Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  candidateProfile CandidateProfile          @relation(fields: [candidateProfileId], references: [id], onDelete: Cascade)
+  job              Job                       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  match            JobMatch?                 @relation(fields: [matchId], references: [id], onDelete: SetNull)
+  template         ResumeTemplate            @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  history          ResumeGenerationHistory[]
+  exports          ResumeExport[]
+
+  @@index([tenantId, userId, updatedAt(sort: Desc)])
+  @@index([jobId])
+  @@index([matchId])
+  @@index([templateId])
+  @@map("generated_resumes")
+}
+
+model ResumeGenerationHistory {
+  id                String   @id @default(uuid()) @db.Uuid
+  generatedResumeId String   @map("generated_resume_id") @db.Uuid
+  versionNumber     Int      @map("version_number")
+  content           Json
+  generationModel   String?  @map("generation_model") @db.VarChar(100)
+  note              String?  @db.VarChar(255)
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  generatedResume GeneratedResume @relation(fields: [generatedResumeId], references: [id], onDelete: Cascade)
+
+  @@unique([generatedResumeId, versionNumber])
+  @@index([generatedResumeId, versionNumber(sort: Desc)])
+  @@map("resume_generation_history")
+}
+
+model ResumeExport {
+  id                String          @id @default(uuid()) @db.Uuid
+  generatedResumeId String          @map("generated_resume_id") @db.Uuid
+  storageProvider   StorageProvider @default(LOCAL_PRIVATE) @map("storage_provider")
+  filePath          String          @map("file_path") @db.VarChar(512)
+  fileFormat        String          @default("PDF") @map("file_format") @db.VarChar(16)
+  fileSize          Int             @map("file_size")
+  checksumSha256    String?         @map("checksum_sha256") @db.VarChar(64)
+  createdAt         DateTime        @default(now()) @map("created_at")
+
+  generatedResume GeneratedResume @relation(fields: [generatedResumeId], references: [id], onDelete: Cascade)
+
+  @@index([generatedResumeId, createdAt(sort: Desc)])
+  @@map("resume_exports")
+}
+
+// ============================================================================
+// Phase 7 Enums & Models: LangSmith Integration, AI Observability & Evaluation
+// ============================================================================
+
+enum AIWorkflowType {
+  RESUME_EXTRACTION
+  JOB_ANALYSIS
+  SKILL_MATCHING
+  RESUME_GENERATION
+}
+
+enum AIExecutionStatus {
+  SUCCESS
+  FAILED
+  VALIDATION_FAILED
+  TIMEOUT
+  RATE_LIMITED
+  OCR_REQUIRED
+}
+
+enum AIEvaluationRunStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+model AIWorkflowExecution {
+  id                String            @id @default(uuid()) @db.Uuid
+  tenantId          String            @map("tenant_id") @db.Uuid
+  userId            String            @map("user_id") @db.Uuid
+  userHash          String            @map("user_hash") @db.VarChar(32)
+  workflowType      AIWorkflowType    @map("workflow_type")
+  workflowName      String            @map("workflow_name") @db.VarChar(100)
+  workflowVersion   String            @default("1.0.0") @map("workflow_version") @db.VarChar(32)
+  status            AIExecutionStatus
+  provider          String            @default("google-gemini") @db.VarChar(40)
+  modelName         String            @map("model_name") @db.VarChar(100)
+  environment       String            @db.VarChar(32)
+  durationMs        Int               @map("duration_ms")
+  promptTokens      Int?              @map("prompt_tokens")
+  completionTokens  Int?              @map("completion_tokens")
+  totalTokens       Int?              @map("total_tokens")
+  errorCategory     String?           @map("error_category") @db.VarChar(64)
+  errorMessage      String?           @map("error_message") @db.VarChar(500)
+  langsmithRunId    String?           @map("langsmith_run_id") @db.VarChar(120)
+  langsmithTraceUrl String?           @map("langsmith_trace_url") @db.VarChar(512)
+  metadata          Json?
+  createdAt         DateTime          @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@index([tenantId, workflowType, status])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([environment, createdAt(sort: Desc)])
+  @@map("ai_workflow_executions")
+}
+
+model AIUsageMetric {
+  id                    String         @id @default(uuid()) @db.Uuid
+  tenantId              String         @map("tenant_id") @db.Uuid
+  dateBucket            String         @map("date_bucket") @db.VarChar(10)
+  workflowType          AIWorkflowType @map("workflow_type")
+  modelName             String         @map("model_name") @db.VarChar(100)
+  environment           String         @db.VarChar(32)
+  totalRequests         Int            @default(0) @map("total_requests")
+  successCount          Int            @default(0) @map("success_count")
+  failureCount          Int            @default(0) @map("failure_count")
+  totalDurationMs       Int            @default(0) @map("total_duration_ms")
+  tokenReportedCount    Int            @default(0) @map("token_reported_count")
+  totalPromptTokens     Int            @default(0) @map("total_prompt_tokens")
+  totalCompletionTokens Int            @default(0) @map("total_completion_tokens")
+  totalTokens           Int            @default(0) @map("total_tokens")
+  updatedAt             DateTime       @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, dateBucket, workflowType, modelName, environment])
+  @@index([tenantId, dateBucket(sort: Desc)])
+  @@map("ai_usage_metrics")
+}
+
+model AIEvaluationRun {
+  id                String                @id @default(uuid()) @db.Uuid
+  tenantId          String                @map("tenant_id") @db.Uuid
+  triggeredByUserId String                @map("triggered_by_user_id") @db.Uuid
+  datasetName       String                @map("dataset_name") @db.VarChar(120)
+  workflowType      AIWorkflowType        @map("workflow_type")
+  status            AIEvaluationRunStatus @default(RUNNING)
+  totalCases        Int                   @default(0) @map("total_cases")
+  passedCases       Int                   @default(0) @map("passed_cases")
+  failedCases       Int                   @default(0) @map("failed_cases")
+  evaluationScore   Float                 @default(0) @map("evaluation_score")
+  metricLabel       String                @default("Synthetic Rubric Pass Rate") @map("metric_label") @db.VarChar(120)
+  langsmithProject  String?               @map("langsmith_project") @db.VarChar(120)
+  langsmithRunId    String?               @map("langsmith_run_id") @db.VarChar(120)
+  environment       String                @db.VarChar(32)
+  startedAt         DateTime              @default(now()) @map("started_at")
+  completedAt       DateTime?             @map("completed_at")
+
+  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  triggeredBy User                 @relation(fields: [triggeredByUserId], references: [id], onDelete: Cascade)
+  results     AIEvaluationResult[]
+
+  @@index([tenantId, startedAt(sort: Desc)])
+  @@index([workflowType, startedAt(sort: Desc)])
+  @@map("ai_evaluation_runs")
+}
+
+model AIEvaluationResult {
+  id             String   @id @default(uuid()) @db.Uuid
+  runId          String   @map("run_id") @db.Uuid
+  caseKey        String   @map("case_key") @db.VarChar(80)
+  caseName       String   @map("case_name") @db.VarChar(160)
+  passed         Boolean
+  score          Float
+  checks         Json
+  failureDetails String?  @map("failure_details") @db.Text
+  durationMs     Int      @map("duration_ms")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  run AIEvaluationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId])
+  @@map("ai_evaluation_results")
+}
+
+// ============================================================================
+// Phase 8 Models: Greenhouse Job Board API Integration
+// ============================================================================
+
+model GreenhouseBoard {
+  id             String           @id @default(uuid()) @db.Uuid
+  companyName    String           @map("company_name") @db.VarChar(160)
+  boardToken     String           @unique @map("board_token") @db.VarChar(120)
+  isActive       Boolean          @default(true) @map("is_active")
+  lastFetchedAt  DateTime?        @map("last_fetched_at")
+  lastSyncedAt   DateTime?        @map("last_synced_at")
+  lastStatus     IngestionStatus? @map("last_status")
+  lastError      String?          @map("last_error") @db.Text
+  activeJobCount Int              @default(0) @map("active_job_count")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  @@index([isActive])
+  @@map("greenhouse_boards")
+}
+
+model ExternalJobMetadata {
+  id                String    @id @default(uuid()) @db.Uuid
+  jobId             String    @unique @map("job_id") @db.Uuid
+  provider          String    @db.VarChar(40)
+  externalJobId     String    @map("external_job_id") @db.VarChar(160)
+  boardToken        String?   @map("board_token") @db.VarChar(120)
+  companyName       String    @map("company_name") @db.VarChar(160)
+  department        String?   @db.VarChar(160)
+  office            String?   @db.VarChar(160)
+  applicationUrl    String?   @map("application_url") @db.VarChar(1024)
+  externalUpdatedAt DateTime? @map("external_updated_at")
+  contentHash       String    @map("content_hash") @db.VarChar(64)
+  lastSyncedAt      DateTime  @default(now()) @map("last_synced_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, externalJobId])
+  @@index([provider, boardToken])
+  @@index([department])
+  @@map("external_job_metadata")
 }

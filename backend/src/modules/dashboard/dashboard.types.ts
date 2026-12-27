@@ -51,8 +51,8 @@ export interface DashboardOverviewDTO {
     totalCount: number;
   };
   dataPhase: {
-    phase: 2;
-    hasJobData: false;
+    phase: number;
+    hasJobData: boolean;
     note: string;
   };
 }

@@ -10,8 +10,16 @@ export class DashboardService {
     tenantId: string,
     tenantRole: TenantRole
   ): Promise<DashboardOverviewDTO> {
-    const [user, tenant, resumeCount, notifications, unreadCount, completion] =
-      await Promise.all([
+    const [
+      user,
+      tenant,
+      generatedResumeCount,
+      jobsCount,
+      matches,
+      notifications,
+      unreadCount,
+      completion,
+    ] = await Promise.all([
         this.prisma.user.findUniqueOrThrow({
           where: { id: userId },
           select: { id: true, name: true, email: true },
@@ -25,8 +33,15 @@ export class DashboardService {
             _count: { select: { members: true } },
           },
         }),
-        this.prisma.resume.count({
+        this.prisma.generatedResume.count({
           where: { tenantId, userId },
+        }),
+        this.prisma.job.count({
+          where: { tenantId, status: 'ACTIVE' },
+        }),
+        this.prisma.jobMatch.findMany({
+          where: { tenantId, userId },
+          select: { overallScore: true },
         }),
         this.prisma.notification.findMany({
           where: { tenantId, userId },
@@ -49,6 +64,15 @@ export class DashboardService {
 
     const firstName = user.name.trim().split(/\s+/)[0] || user.name;
 
+    const matchCount = matches.length;
+    const avgScore =
+      matchCount > 0
+        ? Math.round((matches.reduce((s, m) => s + m.overallScore, 0) / matchCount) * 10) / 10
+        : null;
+    const highMatches = matches.filter((m) => m.overallScore >= 75).length;
+    const mediumMatches = matches.filter((m) => m.overallScore >= 50 && m.overallScore < 75).length;
+    const lowMatches = matches.filter((m) => m.overallScore < 50).length;
+
     return {
       greeting: `Welcome back, ${firstName}`,
       user: {
@@ -64,9 +88,9 @@ export class DashboardService {
         memberCount: tenant._count.members,
       },
       stats: {
-        jobsDiscovered: 0,
-        matchedJobs: 0,
-        resumesGenerated: resumeCount,
+        jobsDiscovered: jobsCount,
+        matchedJobs: matchCount,
+        resumesGenerated: generatedResumeCount,
         applicationsSubmitted: 0,
       },
       applicationStatusBreakdown: [
@@ -77,10 +101,10 @@ export class DashboardService {
         { status: 'Rejected', count: 0 },
       ],
       jobMatchSummary: {
-        averageScore: null,
-        highMatches: 0,
-        mediumMatches: 0,
-        lowMatches: 0,
+        averageScore: avgScore,
+        highMatches,
+        mediumMatches,
+        lowMatches,
       },
       recentActivity: [],
       recentNotifications: notifications,
@@ -91,9 +115,9 @@ export class DashboardService {
         totalCount: completion.totalSections,
       },
       dataPhase: {
-        phase: 2,
-        hasJobData: false,
-        note: 'Candidate profile intelligence, resume uploads, and Gemini AI extraction are live. Job discovery and matching arrive in Phase 3.',
+        phase: 6,
+        hasJobData: jobsCount > 0,
+        note: 'Candidate intelligence, job discovery, AI JD analysis, skill matching, and tailored ATS resume generation are live.',
       },
     };
   }

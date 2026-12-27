@@ -12,11 +12,12 @@ export function validate(schemas: ValidationSchemas) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     try {
       if (schemas.body) {
-        req.body = schemas.body.parse(req.body);
+        req.body = schemas.body.parse(req.body ?? {});
       }
       if (schemas.query) {
         const parsedQuery = schemas.query.parse(req.query);
-        Object.assign(req.query, parsedQuery);
+        // Express 5 exposes req.query as a getter returning a fresh object each access.
+        req.validatedQuery = parsedQuery as Record<string, unknown>;
       }
       if (schemas.params) {
         const parsedParams = schemas.params.parse(req.params);

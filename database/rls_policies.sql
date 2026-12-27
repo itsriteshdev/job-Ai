@@ -179,8 +179,205 @@ CREATE POLICY resume_extractions_isolation ON resume_extractions
   );
 
 -- ---------------------------------------------------------------------------
--- 5. Future Phase 3+ Tables Reminder
+-- 5. Phase 3 Job Discovery Engine Tables
 -- ---------------------------------------------------------------------------
--- Every new tenant-owned table (jobs, job_matches, applications, etc.)
--- MUST include a non-null `tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE`
--- column, an index starting with `tenant_id`, and a matching RLS policy.
+ALTER TABLE jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE saved_jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE job_alerts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE job_ingestion_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE job_notifications ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS jobs_tenant_isolation ON jobs;
+CREATE POLICY jobs_tenant_isolation ON jobs
+  FOR SELECT
+  USING (
+    is_global = true
+    OR tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+  );
+
+DROP POLICY IF EXISTS jobs_tenant_write ON jobs;
+CREATE POLICY jobs_tenant_write ON jobs
+  FOR ALL
+  USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
+DROP POLICY IF EXISTS saved_jobs_isolation ON saved_jobs;
+CREATE POLICY saved_jobs_isolation ON saved_jobs
+  USING (
+    tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+    AND user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+  )
+  WITH CHECK (
+    tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+    AND user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+  );
+
+DROP POLICY IF EXISTS job_alerts_isolation ON job_alerts;
+CREATE POLICY job_alerts_isolation ON job_alerts
+  USING (
+    tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+    AND user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+  )
+  WITH CHECK (
+    tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+    AND user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+  );
+
+DROP POLICY IF EXISTS job_ingestion_logs_isolation ON job_ingestion_logs;
+CREATE POLICY job_ingestion_logs_isolation ON job_ingestion_logs
+  USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
+DROP POLICY IF EXISTS job_notifications_isolation ON job_notifications;
+CREATE POLICY job_notifications_isolation ON job_notifications
+  USING (
+    tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+    AND user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+  )
+  WITH CHECK (
+    tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+    AND user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+  );
+
+-- ---------------------------------------------------------------------------
+-- 6. Phase 5 AI Skill Matching Engine Tables
+-- ---------------------------------------------------------------------------
+ALTER TABLE job_matches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE job_match_skills ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS job_matches_isolation ON job_matches;
+CREATE POLICY job_matches_isolation ON job_matches
+  USING (
+    tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+    AND user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+  )
+  WITH CHECK (
+    tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+    AND user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+  );
+
+DROP POLICY IF EXISTS job_match_skills_isolation ON job_match_skills;
+CREATE POLICY job_match_skills_isolation ON job_match_skills
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM job_matches jm
+      WHERE jm.id = job_match_skills.match_id
+        AND jm.tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+        AND jm.user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1
+      FROM job_matches jm
+      WHERE jm.id = job_match_skills.match_id
+        AND jm.tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+        AND jm.user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+    )
+  );
+
+-- Note: `skill_taxonomy` is a global read-only reference catalog shared across tenants.
+
+-- ---------------------------------------------------------------------------
+-- 7. Phase 6 AI Resume Generator Tables
+-- ---------------------------------------------------------------------------
+ALTER TABLE generated_resumes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE resume_generation_history ENABLE ROW LEVEL SECURITY;
+ALTER TABLE resume_exports ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS generated_resumes_isolation ON generated_resumes;
+CREATE POLICY generated_resumes_isolation ON generated_resumes
+  USING (
+    tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+    AND user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+  )
+  WITH CHECK (
+    tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+    AND user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+  );
+
+DROP POLICY IF EXISTS resume_generation_history_isolation ON resume_generation_history;
+CREATE POLICY resume_generation_history_isolation ON resume_generation_history
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM generated_resumes gr
+      WHERE gr.id = resume_generation_history.generated_resume_id
+        AND gr.tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+        AND gr.user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1
+      FROM generated_resumes gr
+      WHERE gr.id = resume_generation_history.generated_resume_id
+        AND gr.tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+        AND gr.user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+    )
+  );
+
+DROP POLICY IF EXISTS resume_exports_isolation ON resume_exports;
+CREATE POLICY resume_exports_isolation ON resume_exports
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM generated_resumes gr
+      WHERE gr.id = resume_exports.generated_resume_id
+        AND gr.tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+        AND gr.user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1
+      FROM generated_resumes gr
+      WHERE gr.id = resume_exports.generated_resume_id
+        AND gr.tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+        AND gr.user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+    )
+  );
+
+-- Note: `resume_templates` is a global read-only template catalog shared across tenants.
+
+-- ---------------------------------------------------------------------------
+-- 8. Phase 7 AI Observability & Evaluation Tables
+-- ---------------------------------------------------------------------------
+ALTER TABLE ai_workflow_executions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ai_usage_metrics ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ai_evaluation_runs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ai_evaluation_results ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS ai_workflow_executions_isolation ON ai_workflow_executions;
+CREATE POLICY ai_workflow_executions_isolation ON ai_workflow_executions
+  USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
+DROP POLICY IF EXISTS ai_usage_metrics_isolation ON ai_usage_metrics;
+CREATE POLICY ai_usage_metrics_isolation ON ai_usage_metrics
+  USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
+DROP POLICY IF EXISTS ai_evaluation_runs_isolation ON ai_evaluation_runs;
+CREATE POLICY ai_evaluation_runs_isolation ON ai_evaluation_runs
+  USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
+DROP POLICY IF EXISTS ai_evaluation_results_isolation ON ai_evaluation_results;
+CREATE POLICY ai_evaluation_results_isolation ON ai_evaluation_results
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM ai_evaluation_runs r
+      WHERE r.id = ai_evaluation_results.run_id
+        AND r.tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1
+      FROM ai_evaluation_runs r
+      WHERE r.id = ai_evaluation_results.run_id
+        AND r.tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+    )
+  );

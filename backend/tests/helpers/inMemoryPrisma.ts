@@ -77,6 +77,41 @@ export function createInMemoryPrisma(): {
   const resumeVersions = new Map<string, any>();
   const resumeExtractions = new Map<string, any>();
 
+  // Phase 3 stores
+  const jobs = new Map<string, any>();
+  const jobSources = new Map<string, any>();
+  const savedJobs = new Map<string, any>();
+  const jobAlerts = new Map<string, any>();
+  const jobIngestionLogs = new Map<string, any>();
+  const jobNotifications = new Map<string, any>();
+
+  // Phase 4 stores
+  const jobAnalyses = new Map<string, any>();
+  const jobSkillRequirements = new Map<string, any>();
+  const jobRequirements = new Map<string, any>();
+  const jobAnalysisHistory = new Map<string, any>();
+
+  // Phase 5 stores
+  const skillTaxonomies = new Map<string, any>();
+  const jobMatches = new Map<string, any>();
+  const jobMatchSkills = new Map<string, any>();
+
+  // Phase 6 stores
+  const resumeTemplates = new Map<string, any>();
+  const generatedResumes = new Map<string, any>();
+  const resumeGenerationHistories = new Map<string, any>();
+  const resumeExports = new Map<string, any>();
+
+  // Phase 7 stores
+  const aiWorkflowExecutions = new Map<string, any>();
+  const aiUsageMetrics = new Map<string, any>();
+  const aiEvaluationRuns = new Map<string, any>();
+  const aiEvaluationResults = new Map<string, any>();
+
+  // Phase 8 stores
+  const greenhouseBoards = new Map<string, any>();
+  const externalJobMetadatas = new Map<string, any>();
+
   const buildMemberships = (userId: string, spec: any) =>
     Array.from(tenantMembers.values())
       .filter((m) => m.userId === userId)
@@ -806,6 +841,778 @@ export function createInMemoryPrisma(): {
           .map((row) => project(row, select)),
       count: async ({ where }: any) =>
         Array.from(notifications.values()).filter((n) => matchesBasicWhere(n, where)).length,
+    },
+    job: {
+      findMany: async ({ where, select, include }: any) =>
+        Array.from(jobs.values())
+          .filter((j) => {
+            if (!where) return true;
+            if (where.status && j.status !== where.status) return false;
+            if (where.OR && Array.isArray(where.OR)) {
+              const orMatch = where.OR.some((clause: any) => matchesBasicWhere(j, clause));
+              if (!orMatch) return false;
+              const { OR: _or, ...rest } = where;
+              return matchesBasicWhere(j, rest);
+            }
+            return matchesBasicWhere(j, where);
+          })
+          .map((row) =>
+            project(row, select, include, (k, s) => {
+              if (k === 'externalMetadata') {
+                const m = Array.from(externalJobMetadatas.values()).find(
+                  (em) => em.jobId === row.id
+                );
+                return m ? project(m, s?.select) : null;
+              }
+              return null;
+            })
+          ),
+      findFirst: async ({ where, select, include }: any) => {
+        const row = Array.from(jobs.values()).find((j) => {
+          if (!where) return true;
+          if (where.id && j.id !== where.id) return false;
+          if (where.OR && Array.isArray(where.OR)) {
+            const orMatch = where.OR.some((clause: any) => matchesBasicWhere(j, clause));
+            if (!orMatch) return false;
+            const { OR: _or, ...rest } = where;
+            return matchesBasicWhere(j, rest);
+          }
+          return matchesBasicWhere(j, where);
+        });
+        if (!row) return null;
+        return project(row, select, include, (k, s) => {
+          if (k === 'externalMetadata') {
+            const m = Array.from(externalJobMetadatas.values()).find((em) => em.jobId === row.id);
+            return m ? project(m, s?.select) : null;
+          }
+          return null;
+        });
+      },
+      count: async ({ where }: any) =>
+        Array.from(jobs.values()).filter((j) => matchesBasicWhere(j, where)).length,
+      create: async ({ data }: any) => {
+        const now = new Date();
+        const row = { id: crypto.randomUUID(), ...data, createdAt: now, updatedAt: now };
+        jobs.set(row.id, row);
+        return row;
+      },
+      update: async ({ where, data }: any) => {
+        const row = jobs.get(where.id);
+        Object.assign(row, data, { updatedAt: new Date() });
+        return row;
+      },
+    },
+    jobAnalysis: {
+      findUnique: async ({ where, include }: any) => {
+        let row: any = null;
+        if (where.id) {
+          row = jobAnalyses.get(where.id) ?? null;
+        } else if (where.jobId_descriptionHash) {
+          const { jobId, descriptionHash } = where.jobId_descriptionHash;
+          row =
+            Array.from(jobAnalyses.values()).find(
+              (a) => a.jobId === jobId && a.descriptionHash === descriptionHash
+            ) ?? null;
+        }
+        if (!row) return null;
+        return project(row, undefined, include, (k, s) => {
+          if (k === 'skills') {
+            return Array.from(jobSkillRequirements.values()).filter((sk) => sk.analysisId === row.id);
+          }
+          if (k === 'requirements') {
+            return Array.from(jobRequirements.values()).filter((rq) => rq.analysisId === row.id);
+          }
+          if (k === 'job') {
+            const j = jobs.get(row.jobId);
+            return j ? project(j, s?.select) : null;
+          }
+          return null;
+        });
+      },
+      findFirst: async ({ where, include }: any) => {
+        const row =
+          Array.from(jobAnalyses.values())
+            .filter((a) => matchesBasicWhere(a, where))
+            .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0] ?? null;
+        if (!row) return null;
+        return project(row, undefined, include, (k) => {
+          if (k === 'skills') {
+            return Array.from(jobSkillRequirements.values()).filter((sk) => sk.analysisId === row.id);
+          }
+          if (k === 'requirements') {
+            return Array.from(jobRequirements.values()).filter((rq) => rq.analysisId === row.id);
+          }
+          return null;
+        });
+      },
+      upsert: async ({ where, create, update }: any) => {
+        const { jobId, descriptionHash } = where.jobId_descriptionHash;
+        const existing = Array.from(jobAnalyses.values()).find(
+          (a) => a.jobId === jobId && a.descriptionHash === descriptionHash
+        );
+        if (existing) {
+          Object.assign(existing, update, { updatedAt: new Date() });
+          return existing;
+        }
+        const now = new Date();
+        const row = {
+          id: crypto.randomUUID(),
+          responsibilities: [],
+          qualifications: [],
+          preferredQualifications: [],
+          additionalRequirements: [],
+          retryCount: 0,
+          ...create,
+          createdAt: now,
+          updatedAt: now,
+        };
+        jobAnalyses.set(row.id, row);
+        return row;
+      },
+      update: async ({ where, data }: any) => {
+        const row = jobAnalyses.get(where.id);
+        Object.assign(row, data, { updatedAt: new Date() });
+        return row;
+      },
+    },
+    jobSkillRequirement: {
+      deleteMany: async ({ where }: any) => {
+        let count = 0;
+        for (const [k, v] of jobSkillRequirements) {
+          if (v.analysisId === where.analysisId) {
+            jobSkillRequirements.delete(k);
+            count++;
+          }
+        }
+        return { count };
+      },
+      createMany: async ({ data }: any) => {
+        for (const item of data) {
+          const row = { id: crypto.randomUUID(), ...item, createdAt: new Date() };
+          jobSkillRequirements.set(row.id, row);
+        }
+        return { count: data.length };
+      },
+    },
+    jobRequirement: {
+      deleteMany: async ({ where }: any) => {
+        let count = 0;
+        for (const [k, v] of jobRequirements) {
+          if (v.analysisId === where.analysisId) {
+            jobRequirements.delete(k);
+            count++;
+          }
+        }
+        return { count };
+      },
+      createMany: async ({ data }: any) => {
+        for (const item of data) {
+          const row = { id: crypto.randomUUID(), ...item, createdAt: new Date() };
+          jobRequirements.set(row.id, row);
+        }
+        return { count: data.length };
+      },
+    },
+    jobAnalysisHistory: {
+      findMany: async ({ where, include }: any) =>
+        Array.from(jobAnalysisHistory.values())
+          .filter((h) => matchesBasicWhere(h, where))
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+          .map((row) =>
+            project(row, undefined, include, (k, s) => {
+              if (k === 'analysis') {
+                const a = jobAnalyses.get(row.analysisId);
+                return a ? project(a, s?.select) : null;
+              }
+              return null;
+            })
+          ),
+      create: async ({ data }: any) => {
+        const row = { id: crypto.randomUUID(), ...data, createdAt: new Date() };
+        jobAnalysisHistory.set(row.id, row);
+        return row;
+      },
+    },
+    skillTaxonomy: {
+      upsert: async ({ where, create, update }: any) => {
+        let row = Array.from(skillTaxonomies.values()).find(
+          (t) => t.canonicalName === where.canonicalName
+        );
+        if (row) {
+          Object.assign(row, update, { updatedAt: new Date() });
+          return row;
+        }
+        const now = new Date();
+        row = { id: crypto.randomUUID(), ...create, createdAt: now, updatedAt: now };
+        skillTaxonomies.set(row.id, row);
+        return row;
+      },
+    },
+    jobMatch: {
+      findUnique: async ({ where, include }: any) => {
+        let row: any = null;
+        if (where.id) {
+          row = jobMatches.get(where.id) ?? null;
+        } else if (where.userId_tenantId_jobId) {
+          const { userId, tenantId, jobId } = where.userId_tenantId_jobId;
+          row =
+            Array.from(jobMatches.values()).find(
+              (m) => m.userId === userId && m.tenantId === tenantId && m.jobId === jobId
+            ) ?? null;
+        }
+        if (!row) return null;
+        return project(row, undefined, include, (k, s) => {
+          if (k === 'skills') {
+            return Array.from(jobMatchSkills.values()).filter((ms) => ms.matchId === row.id);
+          }
+          if (k === 'job') {
+            const j = jobs.get(row.jobId);
+            return j ? project(j, s?.select) : null;
+          }
+          return null;
+        });
+      },
+      findFirst: async ({ where, include }: any) => {
+        const row =
+          Array.from(jobMatches.values()).find((m) => matchesBasicWhere(m, where)) ?? null;
+        if (!row) return null;
+        return project(row, undefined, include, (k, s) => {
+          if (k === 'skills') {
+            return Array.from(jobMatchSkills.values()).filter((ms) => ms.matchId === row.id);
+          }
+          if (k === 'job') {
+            const j = jobs.get(row.jobId);
+            return j ? project(j, s?.select) : null;
+          }
+          return null;
+        });
+      },
+      findMany: async ({ where, select, include }: any) =>
+        Array.from(jobMatches.values())
+          .filter((m) => matchesBasicWhere(m, where))
+          .sort((a, b) => b.overallScore - a.overallScore)
+          .map((row) =>
+            project(row, select, include, (k, s) => {
+              if (k === 'skills') {
+                return Array.from(jobMatchSkills.values()).filter((ms) => ms.matchId === row.id);
+              }
+              if (k === 'job') {
+                const j = jobs.get(row.jobId);
+                return j ? project(j, s?.select) : null;
+              }
+              return null;
+            })
+          ),
+      upsert: async ({ where, create, update }: any) => {
+        const { userId, tenantId, jobId } = where.userId_tenantId_jobId;
+        const existing = Array.from(jobMatches.values()).find(
+          (m) => m.userId === userId && m.tenantId === tenantId && m.jobId === jobId
+        );
+        if (existing) {
+          Object.assign(existing, update, { updatedAt: new Date() });
+          return existing;
+        }
+        const now = new Date();
+        const row = { id: crypto.randomUUID(), ...create, createdAt: now, updatedAt: now };
+        jobMatches.set(row.id, row);
+        return row;
+      },
+    },
+    jobMatchSkill: {
+      deleteMany: async ({ where }: any) => {
+        let count = 0;
+        for (const [k, v] of jobMatchSkills) {
+          if (v.matchId === where.matchId) {
+            jobMatchSkills.delete(k);
+            count++;
+          }
+        }
+        return { count };
+      },
+      createMany: async ({ data }: any) => {
+        for (const item of data) {
+          const row = { id: crypto.randomUUID(), ...item, createdAt: new Date() };
+          jobMatchSkills.set(row.id, row);
+        }
+        return { count: data.length };
+      },
+    },
+    resumeTemplate: {
+      findMany: async ({ where }: any = {}) =>
+        Array.from(resumeTemplates.values())
+          .filter((t) => matchesBasicWhere(t, where))
+          .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()),
+      findUnique: async ({ where }: any) =>
+        where.id
+          ? resumeTemplates.get(where.id) ?? null
+          : Array.from(resumeTemplates.values()).find((t) => t.templateKey === where.templateKey) ??
+            null,
+      upsert: async ({ where, create, update }: any) => {
+        const existing = Array.from(resumeTemplates.values()).find(
+          (t) => t.templateKey === where.templateKey
+        );
+        if (existing) {
+          Object.assign(existing, update, { updatedAt: new Date() });
+          return existing;
+        }
+        const now = new Date();
+        const row = { id: crypto.randomUUID(), ...create, createdAt: now, updatedAt: now };
+        resumeTemplates.set(row.id, row);
+        return row;
+      },
+    },
+    generatedResume: {
+      count: async ({ where }: any) =>
+        Array.from(generatedResumes.values()).filter((r) => matchesBasicWhere(r, where)).length,
+      findMany: async ({ where, include }: any) =>
+        Array.from(generatedResumes.values())
+          .filter((r) => matchesBasicWhere(r, where))
+          .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+          .map((row) =>
+            project(row, undefined, include, (k, s) => {
+              if (k === 'template') return resumeTemplates.get(row.templateId) ?? null;
+              if (k === 'job') {
+                const j = jobs.get(row.jobId);
+                return j ? project(j, s?.select) : null;
+              }
+              if (k === 'exports') {
+                return Array.from(resumeExports.values())
+                  .filter((e) => e.generatedResumeId === row.id)
+                  .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+              }
+              return null;
+            })
+          ),
+      findFirst: async ({ where, include }: any) => {
+        const row = Array.from(generatedResumes.values()).find((r) => matchesBasicWhere(r, where));
+        if (!row) return null;
+        return project(row, undefined, include, (k, s) => {
+          if (k === 'template') return resumeTemplates.get(row.templateId) ?? null;
+          if (k === 'job') {
+            const j = jobs.get(row.jobId);
+            return j ? project(j, s?.select) : null;
+          }
+          if (k === 'exports') {
+            return Array.from(resumeExports.values())
+              .filter((e) => e.generatedResumeId === row.id)
+              .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+          }
+          return null;
+        });
+      },
+      create: async ({ data, include }: any) => {
+        const now = new Date();
+        const row = { id: crypto.randomUUID(), ...data, createdAt: now, updatedAt: now };
+        generatedResumes.set(row.id, row);
+        return project(row, undefined, include, (k, s) => {
+          if (k === 'template') return resumeTemplates.get(row.templateId) ?? null;
+          if (k === 'job') {
+            const j = jobs.get(row.jobId);
+            return j ? project(j, s?.select) : null;
+          }
+          if (k === 'exports') return [];
+          return null;
+        });
+      },
+      update: async ({ where, data, include }: any) => {
+        const row = generatedResumes.get(where.id);
+        Object.assign(row, data, { updatedAt: new Date() });
+        return project(row, undefined, include, (k, s) => {
+          if (k === 'template') return resumeTemplates.get(row.templateId) ?? null;
+          if (k === 'job') {
+            const j = jobs.get(row.jobId);
+            return j ? project(j, s?.select) : null;
+          }
+          if (k === 'exports') {
+            return Array.from(resumeExports.values())
+              .filter((e) => e.generatedResumeId === row.id)
+              .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+          }
+          return null;
+        });
+      },
+      delete: async ({ where }: any) => {
+        const row = generatedResumes.get(where.id);
+        generatedResumes.delete(where.id);
+        for (const [k, v] of resumeGenerationHistories) {
+          if (v.generatedResumeId === where.id) resumeGenerationHistories.delete(k);
+        }
+        for (const [k, v] of resumeExports) {
+          if (v.generatedResumeId === where.id) resumeExports.delete(k);
+        }
+        return row;
+      },
+    },
+    resumeGenerationHistory: {
+      create: async ({ data }: any) => {
+        const row = { id: crypto.randomUUID(), ...data, createdAt: new Date() };
+        resumeGenerationHistories.set(row.id, row);
+        return row;
+      },
+      findMany: async ({ where }: any) =>
+        Array.from(resumeGenerationHistories.values())
+          .filter((h) => matchesBasicWhere(h, where))
+          .sort((a, b) => b.versionNumber - a.versionNumber),
+    },
+    resumeExport: {
+      create: async ({ data }: any) => {
+        const row = { id: crypto.randomUUID(), ...data, createdAt: new Date() };
+        resumeExports.set(row.id, row);
+        return row;
+      },
+      findMany: async ({ where }: any) =>
+        Array.from(resumeExports.values())
+          .filter((e) => matchesBasicWhere(e, where))
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
+      findFirst: async ({ where }: any) =>
+        Array.from(resumeExports.values()).find((e) => matchesBasicWhere(e, where)) ?? null,
+    },
+    aIWorkflowExecution: {
+      create: async ({ data }: any) => {
+        const row = { id: crypto.randomUUID(), ...data, createdAt: new Date() };
+        aiWorkflowExecutions.set(row.id, row);
+        return row;
+      },
+      findMany: async ({ where, select, skip, take }: any) => {
+        const list = Array.from(aiWorkflowExecutions.values())
+          .filter((e) => {
+            if (!matchesBasicWhere(e, where)) return false;
+            if (where?.createdAt?.gte && e.createdAt < where.createdAt.gte) return false;
+            if (where?.createdAt?.lte && e.createdAt > where.createdAt.lte) return false;
+            return true;
+          })
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        const start = skip ?? 0;
+        const sliced = take ? list.slice(start, start + take) : list.slice(start);
+        return sliced.map((r) => project(r, select));
+      },
+      findFirst: async ({ where, select }: any) => {
+        const row = Array.from(aiWorkflowExecutions.values()).find((e) => matchesBasicWhere(e, where));
+        return row ? project(row, select) : null;
+      },
+      count: async ({ where }: any) =>
+        Array.from(aiWorkflowExecutions.values()).filter((e) => matchesBasicWhere(e, where)).length,
+    },
+    aIUsageMetric: {
+      upsert: async ({ where, create, update }: any) => {
+        const key = where.tenantId_dateBucket_workflowType_modelName_environment;
+        const existing = Array.from(aiUsageMetrics.values()).find(
+          (m) =>
+            m.tenantId === key.tenantId &&
+            m.dateBucket === key.dateBucket &&
+            m.workflowType === key.workflowType &&
+            m.modelName === key.modelName &&
+            m.environment === key.environment
+        );
+        if (existing) {
+          for (const [k, v] of Object.entries(update)) {
+            if (v && typeof v === 'object' && 'increment' in (v as any)) {
+              existing[k] = (existing[k] ?? 0) + (v as any).increment;
+            } else {
+              existing[k] = v;
+            }
+          }
+          existing.updatedAt = new Date();
+          return existing;
+        }
+        const row = { id: crypto.randomUUID(), ...create, updatedAt: new Date() };
+        aiUsageMetrics.set(row.id, row);
+        return row;
+      },
+      findMany: async ({ where }: any) =>
+        Array.from(aiUsageMetrics.values())
+          .filter((m) => matchesBasicWhere(m, where))
+          .sort((a, b) => a.dateBucket.localeCompare(b.dateBucket)),
+    },
+    aIEvaluationRun: {
+      create: async ({ data }: any) => {
+        const row = { id: crypto.randomUUID(), ...data, startedAt: new Date(), completedAt: null };
+        aiEvaluationRuns.set(row.id, row);
+        return row;
+      },
+      update: async ({ where, data, include }: any) => {
+        const row = aiEvaluationRuns.get(where.id);
+        Object.assign(row, data);
+        return project(row, undefined, include, (k) =>
+          k === 'results'
+            ? Array.from(aiEvaluationResults.values()).filter((r) => r.runId === row.id)
+            : null
+        );
+      },
+      findMany: async ({ where, include, take }: any) =>
+        Array.from(aiEvaluationRuns.values())
+          .filter((r) => matchesBasicWhere(r, where))
+          .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
+          .slice(0, take ?? 30)
+          .map((row) =>
+            project(row, undefined, include, (k) =>
+              k === 'results'
+                ? Array.from(aiEvaluationResults.values()).filter((res) => res.runId === row.id)
+                : null
+            )
+          ),
+      findFirst: async ({ where, include }: any) => {
+        const row = Array.from(aiEvaluationRuns.values()).find((r) => matchesBasicWhere(r, where));
+        if (!row) return null;
+        return project(row, undefined, include, (k) =>
+          k === 'results'
+            ? Array.from(aiEvaluationResults.values()).filter((res) => res.runId === row.id)
+            : null
+        );
+      },
+    },
+    aIEvaluationResult: {
+      create: async ({ data }: any) => {
+        const row = { id: crypto.randomUUID(), ...data, createdAt: new Date() };
+        aiEvaluationResults.set(row.id, row);
+        return row;
+      },
+    },
+    greenhouseBoard: {
+      findMany: async ({ where }: any = {}) =>
+        Array.from(greenhouseBoards.values())
+          .filter((b) => matchesBasicWhere(b, where))
+          .sort((a, b) => a.companyName.localeCompare(b.companyName)),
+      findUnique: async ({ where }: any) =>
+        where.id
+          ? greenhouseBoards.get(where.id) ?? null
+          : Array.from(greenhouseBoards.values()).find((b) => b.boardToken === where.boardToken) ??
+            null,
+      create: async ({ data }: any) => {
+        const now = new Date();
+        const row = {
+          id: crypto.randomUUID(),
+          activeJobCount: 0,
+          lastFetchedAt: null,
+          lastSyncedAt: null,
+          lastStatus: null,
+          lastError: null,
+          ...data,
+          createdAt: now,
+          updatedAt: now,
+        };
+        greenhouseBoards.set(row.id, row);
+        return row;
+      },
+      update: async ({ where, data }: any) => {
+        const row = greenhouseBoards.get(where.id);
+        Object.assign(row, data, { updatedAt: new Date() });
+        return row;
+      },
+      delete: async ({ where }: any) => {
+        const row = greenhouseBoards.get(where.id);
+        greenhouseBoards.delete(where.id);
+        return row;
+      },
+    },
+    externalJobMetadata: {
+      findUnique: async ({ where, include }: any) => {
+        let row: any = null;
+        if (where.id) row = externalJobMetadatas.get(where.id) ?? null;
+        else if (where.jobId)
+          row =
+            Array.from(externalJobMetadatas.values()).find((m) => m.jobId === where.jobId) ?? null;
+        else if (where.provider_externalJobId) {
+          const { provider, externalJobId } = where.provider_externalJobId;
+          row =
+            Array.from(externalJobMetadatas.values()).find(
+              (m) => m.provider === provider && m.externalJobId === externalJobId
+            ) ?? null;
+        }
+        if (!row) return null;
+        return project(row, undefined, include, (k, s) =>
+          k === 'job' ? (jobs.get(row.jobId) ? project(jobs.get(row.jobId), s?.select) : null) : null
+        );
+      },
+      findMany: async ({ where, include }: any) =>
+        Array.from(externalJobMetadatas.values())
+          .filter((m) => matchesBasicWhere(m, where))
+          .map((row) =>
+            project(row, undefined, include, (k, s) =>
+              k === 'job'
+                ? jobs.get(row.jobId)
+                  ? project(jobs.get(row.jobId), s?.select)
+                  : null
+                : null
+            )
+          ),
+      create: async ({ data }: any) => {
+        const now = new Date();
+        const row = { id: crypto.randomUUID(), ...data, createdAt: now, updatedAt: now };
+        externalJobMetadatas.set(row.id, row);
+        return row;
+      },
+      update: async ({ where, data }: any) => {
+        const row = externalJobMetadatas.get(where.id);
+        Object.assign(row, data, { updatedAt: new Date() });
+        return row;
+      },
+    },
+    jobSource: {
+      findMany: async () =>
+        Array.from(jobSources.values()).sort((a, b) => a.displayName.localeCompare(b.displayName)),
+      findUnique: async ({ where }: any) =>
+        where.id
+          ? jobSources.get(where.id) ?? null
+          : Array.from(jobSources.values()).find((s) => s.name === where.name) ?? null,
+      upsert: async ({ where, create, update }: any) => {
+        let row = Array.from(jobSources.values()).find((s) => s.name === where.name);
+        if (row) {
+          Object.assign(row, update, { updatedAt: new Date() });
+          return row;
+        }
+        const now = new Date();
+        row = {
+          id: crypto.randomUUID(),
+          ...create,
+          configuration: create.configuration ?? null,
+          lastSyncedAt: create.lastSyncedAt ?? null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        jobSources.set(row.id, row);
+        return row;
+      },
+      update: async ({ where, data }: any) => {
+        const row = where.id
+          ? jobSources.get(where.id)
+          : Array.from(jobSources.values()).find((s) => s.name === where.name);
+        if (!row) throw new Error('JobSource not found');
+        Object.assign(row, data, { updatedAt: new Date() });
+        return row;
+      },
+    },
+    savedJob: {
+      findMany: async ({ where, select, include }: any) =>
+        Array.from(savedJobs.values())
+          .filter((s) => matchesBasicWhere(s, where))
+          .sort((a, b) => b.savedAt.getTime() - a.savedAt.getTime())
+          .map((row) =>
+            project(row, select, include, (k) => {
+              if (k === 'job') return jobs.get(row.jobId) ?? null;
+              return null;
+            })
+          ),
+      findUnique: async ({ where, select }: any) => {
+        const { userId, tenantId, jobId } = where.userId_tenantId_jobId;
+        const row = Array.from(savedJobs.values()).find(
+          (s) => s.userId === userId && s.tenantId === tenantId && s.jobId === jobId
+        );
+        return row ? project(row, select) : null;
+      },
+      upsert: async ({ where, create, update, include }: any) => {
+        const { userId, tenantId, jobId } = where.userId_tenantId_jobId;
+        let row = Array.from(savedJobs.values()).find(
+          (s) => s.userId === userId && s.tenantId === tenantId && s.jobId === jobId
+        );
+        if (row) {
+          Object.assign(row, update);
+        } else {
+          row = {
+            id: crypto.randomUUID(),
+            ...create,
+            savedAt: new Date(),
+          };
+          savedJobs.set(row.id, row);
+        }
+        return project(row, undefined, include, (k) => (k === 'job' ? jobs.get(row.jobId) ?? null : null));
+      },
+      update: async ({ where, data, include }: any) => {
+        const row = savedJobs.get(where.id);
+        Object.assign(row, data);
+        return project(row, undefined, include, (k) => (k === 'job' ? jobs.get(row.jobId) ?? null : null));
+      },
+      delete: async ({ where }: any) => {
+        const row = savedJobs.get(where.id);
+        savedJobs.delete(where.id);
+        return row;
+      },
+    },
+    jobAlert: {
+      findMany: async ({ where }: any) =>
+        Array.from(jobAlerts.values())
+          .filter((a) => matchesBasicWhere(a, where))
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
+      findFirst: async ({ where, select }: any) => {
+        const row = Array.from(jobAlerts.values()).find((a) => matchesBasicWhere(a, where));
+        return row ? project(row, select) : null;
+      },
+      create: async ({ data }: any) => {
+        const now = new Date();
+        const row = { id: crypto.randomUUID(), ...data, createdAt: now, updatedAt: now };
+        jobAlerts.set(row.id, row);
+        return row;
+      },
+      update: async ({ where, data }: any) => {
+        const row = jobAlerts.get(where.id);
+        Object.assign(row, data, { updatedAt: new Date() });
+        return row;
+      },
+      delete: async ({ where }: any) => {
+        const row = jobAlerts.get(where.id);
+        jobAlerts.delete(where.id);
+        return row;
+      },
+    },
+    jobIngestionLog: {
+      findMany: async ({ where, take }: any) =>
+        Array.from(jobIngestionLogs.values())
+          .filter((l) => matchesBasicWhere(l, where))
+          .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
+          .slice(0, take ?? 30),
+      findUnique: async ({ where }: any) => jobIngestionLogs.get(where.id) ?? null,
+      create: async ({ data }: any) => {
+        const row = {
+          id: crypto.randomUUID(),
+          tenantId: data.tenantId ?? null,
+          sourceName: data.sourceName,
+          status: data.status ?? 'RUNNING',
+          jobsFound: data.jobsFound ?? 0,
+          jobsCreated: data.jobsCreated ?? 0,
+          duplicatesSkipped: data.duplicatesSkipped ?? 0,
+          errorMessage: data.errorMessage ?? null,
+          startedAt: new Date(),
+          completedAt: null,
+        };
+        jobIngestionLogs.set(row.id, row);
+        return row;
+      },
+      update: async ({ where, data }: any) => {
+        const row = jobIngestionLogs.get(where.id);
+        Object.assign(row, data);
+        return row;
+      },
+    },
+    jobNotification: {
+      findMany: async ({ where, include, take }: any) =>
+        Array.from(jobNotifications.values())
+          .filter((n) => matchesBasicWhere(n, where))
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+          .slice(0, take ?? 30)
+          .map((row) =>
+            project(row, undefined, include, (k) => (k === 'job' ? jobs.get(row.jobId) ?? null : null))
+          ),
+      findUnique: async ({ where, select }: any) => {
+        const { userId, tenantId, jobId } = where.userId_tenantId_jobId;
+        const row = Array.from(jobNotifications.values()).find(
+          (n) => n.userId === userId && n.tenantId === tenantId && n.jobId === jobId
+        );
+        return row ? project(row, select) : null;
+      },
+      findFirst: async ({ where, select }: any) => {
+        const row = Array.from(jobNotifications.values()).find((n) => matchesBasicWhere(n, where));
+        return row ? project(row, select) : null;
+      },
+      create: async ({ data }: any) => {
+        const row = { id: crypto.randomUUID(), ...data, createdAt: new Date() };
+        jobNotifications.set(row.id, row);
+        return row;
+      },
+      update: async ({ where, data }: any) => {
+        const row = jobNotifications.get(where.id);
+        Object.assign(row, data);
+        return row;
+      },
     },
     $transaction: async (input: any) => {
       if (typeof input === 'function') {

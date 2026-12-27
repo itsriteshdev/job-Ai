@@ -95,7 +95,10 @@ export class ResumesService {
   constructor(private readonly prisma: PrismaClient, deps?: ResumesServiceDeps) {
     this.storage = deps?.storage ?? createStorageService();
     this.aiExtractor = deps?.aiExtractor ?? new GeminiExtractionService();
-    this.tracer = deps?.tracer ?? new LangSmithTracingService();
+    this.tracer = deps?.tracer ?? new LangSmithTracingService(prisma);
+    if (!deps?.tracer) {
+      this.tracer.attachPrisma(prisma);
+    }
   }
 
   async upload(

@@ -90,7 +90,7 @@ export function DashboardOverviewPage() {
     {
       label: 'Total Jobs Discovered',
       value: data.stats.jobsDiscovered,
-      helper: 'Awaiting authorized job sources',
+      helper: 'Live count in your workspace',
       icon: Search,
       accent: 'text-indigo-600 bg-indigo-50',
       to: '/dashboard/jobs',
@@ -98,15 +98,15 @@ export function DashboardOverviewPage() {
     {
       label: 'Matched Jobs',
       value: data.stats.matchedJobs,
-      helper: 'AI matching arrives in Phase 2',
+      helper: 'Scored from verified profile data',
       icon: Sparkles,
       accent: 'text-violet-600 bg-violet-50',
       to: '/dashboard/matching',
     },
     {
-      label: 'Resumes Uploaded',
+      label: 'Resumes Generated',
       value: data.stats.resumesGenerated,
-      helper: 'Manage PDF/DOCX & AI extraction',
+      helper: 'Tailored ATS resumes ready to export',
       icon: FileText,
       accent: 'text-sky-600 bg-sky-50',
       to: '/dashboard/resumes',
@@ -161,9 +161,9 @@ export function DashboardOverviewPage() {
       <div className="flex items-start gap-3 rounded-xl border border-indigo-200/70 bg-indigo-50/50 px-4 py-3 text-sm text-indigo-900">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
         <p className="leading-relaxed">
-          <span className="font-semibold">Phase 2 Active:</span> Candidate profile management,
-          weighted completion tracking, resume uploads, and Gemini AI extraction are live. Job
-          discovery, matching, and application tracking arrive in subsequent phases.
+          <span className="font-semibold">Phase 5 Active:</span> Candidate intelligence, resume
+          parsing, Job Discovery Engine, AI JD Analyzer, and AI Skill Matching Engine are live.
+          Tailored resume generation and application tracking come next.
         </p>
       </div>
 

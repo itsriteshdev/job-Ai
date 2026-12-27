@@ -39,6 +39,7 @@ import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Separator } from '@/components/ui/separator';
 import { Textarea } from '@/components/ui/textarea';
+import { GeneratedResumesSection } from '@/components/resumes/GeneratedResumesSection';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -350,9 +351,12 @@ export function ResumesPage() {
     <div className="space-y-6 animate-fade-in-up">
       <PageHeader
         title="My Resumes"
-        description="Upload PDF or DOCX resumes to private storage, extract structured details with Gemini AI, and review before saving to your verified profile."
-        badge={<Badge variant="success">Phase 2 Active</Badge>}
+        description="Generate tailored ATS-friendly resumes for analyzed jobs, edit content live, export A4 PDFs, or upload existing PDF/DOCX resumes for AI profile extraction."
+        badge={<Badge variant="success">Phase 6 Active</Badge>}
       />
+
+      {/* Phase 6: Tailored AI Resume Generator */}
+      <GeneratedResumesSection />
 
       {/* Drag & Drop Upload Card */}
       <Card>
