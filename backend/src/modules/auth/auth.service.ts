@@ -177,7 +177,7 @@ export class AuthService {
           role: membership.role,
         },
       };
-    });
+    }, { maxWait: 10_000, timeout: 20_000 });
 
     return this.issueSessionTokens(user.id, user, tenant, false, metadata);
   }
